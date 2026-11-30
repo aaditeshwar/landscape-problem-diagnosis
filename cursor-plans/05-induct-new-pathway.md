@@ -1,15 +1,15 @@
 # Inducting a New Causal Pathway — Generic Playbook
 
-**Date:** 2026-06-07 · **Updated:** 2026-06-19  
+**Date:** 2026-06-07 · **Updated:** 2026-06-20  
 **Scope:** Repeatable workflow for adding any **production system → observed stress → causal pathway** branch  
-**Prerequisites (complete):** [06-variable-naming-normalization.md](./06-variable-naming-normalization.md), [07-reasoning-prompt-signal-evaluation.md](./07-reasoning-prompt-signal-evaluation.md), [08-mws-multi-tehsil-membership.md](./08-mws-multi-tehsil-membership.md), [13-confirmation-policy-and-schema.md](./13-confirmation-policy-and-schema.md)  
-**Related docs:** `PREPROCESS.md`, `02-preprocessing-checklist.md`, `04-artifact-relationships.md`, [09-excel-source-update.md](./09-excel-source-update.md), [11-diagnosis-feedback-signal-editor.md](./11-diagnosis-feedback-signal-editor.md) (read-only signal viewer), [**00-tooling-registry.md**](./00-tooling-registry.md)
+**Prerequisites (complete):** [06-variable-naming-normalization.md](./06-variable-naming-normalization.md), [07-reasoning-prompt-signal-evaluation.md](./07-reasoning-prompt-signal-evaluation.md), [08-mws-multi-tehsil-membership.md](./08-mws-multi-tehsil-membership.md), [09-excel-source-update.md](./09-excel-source-update.md), [13-confirmation-policy-and-schema.md](./13-confirmation-policy-and-schema.md)  
+**Related docs:** `PREPROCESS.md`, `02-preprocessing-checklist.md`, `04-artifact-relationships.md`, [11-diagnosis-feedback-signal-editor.md](./11-diagnosis-feedback-signal-editor.md) (read-only signal viewer), [15-claude-evidence-card-review.md](./15-claude-evidence-card-review.md), [19-evidence-card-prose-maintenance.md](./19-evidence-card-prose-maintenance.md), [**00-tooling-registry.md**](./00-tooling-registry.md)
 
 ---
 
 ## Script inventory (sync with tooling registry)
 
-**Last verified:** 2026-06-07 — see [00-tooling-registry.md](./00-tooling-registry.md) before re-running this plan.
+**Last verified:** 2026-06-20 — see [00-tooling-registry.md](./00-tooling-registry.md) before re-running this plan.
 
 | Phase | Scripts |
 |-------|---------|
@@ -17,6 +17,7 @@
 | 1–4 — Papers | `fetch_papers.py`, `chunk_and_embed.py`, `verify/verify_papers.py`, `verify/verify_chunks.py` |
 | 5 — Cards | `generate_evidence_cards.py`, `maintenance/normalize_evidence_card_expressions.py`, `reload_evidence_cards.py` |
 | 5c — Plan 13 | `maintenance/derive_confirmation_policy.py`, `verify/audit_confirmation_policy.py`, `verify/audit_follow_up_effects.py` |
+| 5d — Prose | `maintenance/align_overall_reasoning_notes.py`, `maintenance/align_qualitative_descriptions.py`, `maintenance/audit_expression_prose.py` |
 | 7 — Gates | `verify/evaluate_signal_matrix.py`, `maintenance/audit_aer_card_coverage.py`, `test/smoke_test_diagnosis.py` |
 
 **Before go-live on existing corpus:** run [Plan 15](./15-claude-evidence-card-review.md) review if cards were hand-edited since last audit.
@@ -25,16 +26,90 @@
 
 ## Purpose
 
-This is the repeatable playbook for extending the diagnosis stack with new evidence-backed pathways:
+This is the repeatable playbook for extending the diagnosis stack with new evidence-backed pathways.
 
-1. Confirm Excel + registry coverage for diagnostic variables
-2. Search for open-access papers → human review → chunk & embed
-3. Generate evidence cards with **registry-valid expressions**
-4. Wire framework resolvers, signal evaluation, follow-ups, visualization, and frontend
-5. Run audit gates (variable registry, signal matrix, AER coverage)
-6. Smoke-test end-to-end diagnosis
+**Do not start here if CoRE Excel has new columns you intend to use.** Complete [09-excel-source-update.md](./09-excel-source-update.md) first so `data_dictionary_v2.json`, ingest, registry, and assembler expose canonical variable names. Then enrich the framework and build cards on top of a stable data layer.
+
+The correct high-level order:
+
+1. **Data layer ready** (Plan 09) — dictionary, ingest, registry, resolvers for any new Excel-backed fields
+2. **Framework enrichment** — pathway + `diagnostic_variables` with `availability` and rationales
+3. **Literature** — search, human review, chunk & embed
+4. **Evidence cards** — Claude generation constrained by framework + dictionary
+5. **Normalization** — expression rewrites, registry audit, reload
+6. **Confirmation policy** — derive structured policy from signals + note; human corrections
+7. **Prose alignment** — align `overall_reasoning_note` (and qual descriptions) to policy and expressions
+8. **Prose refinement** — optional human polish of explanations, confounders, MCQ wording
+9. **Runtime wiring + audit gates**
 
 The **worked example** at the end covers the NTFP + Socio-Economic batch (five pathways; `land_degradation` removed).
+
+---
+
+## Knowledge lineage — what comes from where
+
+Understanding provenance prevents reversing the pipeline (e.g. letting Claude invent variable names or confirmation rules).
+
+| Artifact | Primary source | Role |
+|----------|----------------|------|
+| **`data_dictionary_v2.json`** | CoRE Excel audit + domain gap analysis | **Dual catalog:** `available` vars map to sheets/columns; `not_available` vars are diagnostic slots with no reliable ingest (user-elicited or future CoRE additions). See Plan 09. |
+| **`diagnosis_framework.json`** | CSO case studies, literature, mechanistic reasoning | Defines production system → stress → pathway → **`diagnostic_variables`** with rationales and `availability`. References dictionary names only. |
+| **`pathway_queries.json`** | Framework pathways + India-specific search terms | Drives paper acquisition; stratified across aquifer/AER context. |
+| **`evidence_card_schema.json`** | Hand-authored schema | Structural contract for cards (signals, confounders, MCQs, sources). |
+| **`evidence_card_example.json`** | Hand-crafted template (groundwater_stress) | Shows expected signal shapes and MCQ pattern before bulk generation. |
+| **`diagnostic_signals[]`** | Claude + paper chunks, **constrained** by framework variable list | Quantitative/trend expressions use `available` vars; `not_available` vars may be qualitative-only. |
+| **`missing_variable_questions[]`** | Claude, **only for framework `not_available` vars** | Prompt rule: do not ask about vars marked `available`. Wording and `how_answer_updates_diagnosis` from literature + pathway logic. |
+| **`overall_reasoning_note`** | Claude (initial); revised in maintenance | Human-readable confirmation guidance. **Not authoritative at runtime** once `confirmation_policy` exists. |
+| **`confirmation_policy`** | **`derive_confirmation_policy.py`** parses note + signal metadata → structured JSON; then **human corrections** via `apply_policy_corrections.py` / Revise Cards | **Runtime source of truth** for confirm vs uncertain vs confidence (`runtime/services/confirmation_policy.py`). Original card prompt did **not** require this field. |
+| **`choices[].effects.signals`** | `wire_follow_up_signals.py` templates + human review | Structured MCQ → signal overlay; replaces excerpt guessing from prose. |
+| **`variable_registry.json`** | Post-hoc normalization layer | Canonicalizes names, nested shapes, aliases — **not** the original gap-discovery mechanism. |
+
+```mermaid
+flowchart TD
+  CSO[CSO case studies + literature] --> FW[diagnosis_framework.json]
+  Excel[CoRE Excel audit — Plan 09] --> DD[data_dictionary_v2.json]
+  FW -->|"diagnostic_variables + availability"| DD
+  DD --> REG[variable_registry + assembler]
+  FW --> PQ[pathway_queries.json]
+  PQ --> Papers[Paper corpus]
+  Papers --> EC[generate_evidence_cards.py]
+  FW --> EC
+  DD --> EC
+  EC --> Norm[normalize expressions]
+  Norm --> Pol[derive_confirmation_policy]
+  Pol --> Align[align prose to policy]
+  Align --> Refine[human prose refinement]
+  Refine --> Runtime[reload + smoke test]
+```
+
+**Three kinds of `not_available` (dictionary + framework must agree):**
+
+| Kind | Example | Meaning |
+|------|---------|---------|
+| **Truly absent from CoRE** | `borewell_density`, `ntfp_species_presence` | Needed for diagnosis; elicit via MCQ at runtime |
+| **In Excel but not ingested** | `well_depth_m` (`source_policy: not_ingested_from_core`) | Column exists; pipeline excludes unreliable data |
+| **Runtime-derived only** | `cumulative_g_mm` | Computed at eval time; not a follow-up target |
+
+---
+
+## Human curation map
+
+Automated scripts handle bulk work; these steps **require human judgment** and should not be skipped.
+
+| Step | What to curate | Why automation is insufficient |
+|------|----------------|--------------------------------|
+| **0.0** | Confirm Plan 09 complete for new Excel fields | Ingest mappings and availability flags need domain + data QA |
+| **0.1** | Framework pathway: description, variables, rationales, solutions | Mechanistic hypotheses come from case studies and literature, not scripts |
+| **0.1** | Mark `available` vs `not_available` per variable | Requires comparing pathway needs to dictionary/Excel audit |
+| **0.2** | `pathway_queries.json` search strings | Keyword quality drives paper relevance |
+| **2** | `fetch_manifest.json` → `include_in_corpus` | Title/abstract screening for causal mechanism fit |
+| **5** | Spot-check generated cards per cluster | Signal thresholds, confounders, aquifer/AER tags |
+| **5b** | Review normalizer dry-run diffs | Some expressions need hand rewrite, not regex |
+| **5c** | `policy_corrections.json` / Revise Cards policy edits | Derived policy often mis-parses “≥2 of …” rules |
+| **5c** | MCQ `effects.signals` and `normalized` shapes | Template wiring is a starting point; pathway-specific semantics need review |
+| **5d** | Prose tail after policy-aligned opening | Contextual distinguish-from / intervention prose stays human-authored |
+| **6c–6d** | Chart specs and panel trigger labels | UX and domain presentation |
+| **7** | Smoke test queries and expected pathways | End-to-end retrieval and diagnosis sanity |
 
 ---
 
@@ -54,7 +129,7 @@ The **worked example** at the end covers the NTFP + Socio-Economic batch (five p
 | Tehsil context | `runtime/services/tehsil_refs.py` | Session tehsil + multi-tehsil `mws_data.tehsils[]` |
 | Context clusters | `metadata/context_clusters.json` | 17 clusters (`001`–`017`); sync via `sync_context_clusters.py` |
 
-**Rule:** Every new `availability: available` framework variable must resolve through the registry → ingest → assembler chain before expecting good diagnosis or valid card expressions.
+**Rule:** Every new `availability: available` framework variable must resolve through Plan 09 → registry → ingest → assembler before expecting valid card expressions or good diagnosis.
 
 ---
 
@@ -77,32 +152,50 @@ The **worked example** at the end covers the NTFP + Socio-Economic batch (five p
 
 ```mermaid
 flowchart TD
-  A[Phase 0: Framework registry + data audit] --> B[Phase 1: fetch_papers --dry-run]
-  B --> C[Phase 2: Review fetch_manifest.json]
-  C --> D[Phase 3: fetch_papers --download-selected]
-  D --> E[Phase 4: chunk_and_embed.py]
-  E --> F[Phase 5: generate_evidence_cards.py]
-  F --> G[Phase 5b: Expression normalize + reload]
-  G --> H[Phase 5c: Plan 13 policy + follow-up effects]
-  H --> I[Phase 6: Runtime + frontend wiring]
-  I --> J[Phase 7: Audit gates + smoke test]
+  P09[Plan 09: dictionary + ingest + registry] --> A[Phase 0: Framework enrichment + data audit]
+  A --> B[Phase 1: fetch_papers --dry-run]
+  B --> C[Phase 2: Human review fetch_manifest]
+  C --> D[Phase 3: Download PDFs]
+  D --> E[Phase 4: chunk_and_embed]
+  E --> F[Phase 5: generate_evidence_cards]
+  F --> G[Phase 5b: Normalize expressions + reload]
+  G --> H[Phase 5c: Derive confirmation_policy + follow-up effects]
+  H --> I[Phase 5d: Align prose to policy + expressions]
+  I --> J[Phase 5e: Human prose refinement optional]
+  J --> K[Phase 6: Runtime + frontend wiring]
+  K --> L[Phase 7: Audit gates + smoke test]
 ```
 
 ---
 
-## Phase 0 — Framework, registry & data readiness
+## Phase 0 — Framework enrichment & data readiness
 
-**Goal:** The pathway exists in metadata; every `available` variable is ingestible and resolvable.
+**Goal:** The pathway exists in metadata with complete variable coverage; every `available` variable is ingestible and resolvable.
 
-### 0.1 Add pathway to `metadata/diagnosis_framework.json`
+### 0.0 Prerequisite — data layer (Plan 09)
 
-- `description`, `diagnostic_variables` (with `availability`), `solutions`, optional `case_study_examples`
-- Mark only genuinely absent Excel fields as `not_available` (e.g. `ntfp_species_presence`, `household_income_inr`)
+If the pathway will use **new or renamed CoRE Excel fields**, complete [09-excel-source-update.md](./09-excel-source-update.md) **before** editing the framework:
+
+- `data_dictionary_v2.json` entry with `availability: available` and `source_sheet` / `source_column`
+- Ingest parser + re-ingest affected tehsils
+- Registry + assembler resolver
+- `audit_variable_registry.py` clean
+
+If the pathway needs **diagnostic variables not in CoRE**, add them to the dictionary first with `availability: not_available` (and `follow_up_eligible: true` when users should be asked), then reference them from the framework.
+
+### 0.1 Add pathway to `metadata/diagnosis_framework.json` 👤
+
+**Human curation — core step.**
+
+- `description`, `diagnostic_variables` (each with `variable`, `rationale`, `availability`), `solutions`, optional `case_study_examples`
+- Rationales should cite **why** the variable confirms or rules out the pathway (mechanism from case studies / literature)
+- Mark `available` only when dictionary + ingest + assembler can supply the value
+- Mark `not_available` for genuine gaps (see lineage table above) — these become MCQ targets in Phase 5
 - Use **canonical variable names** from `data_dictionary_v2.json` (see plan 06)
 
-### 0.2 Add search queries to `metadata/pathway_queries.json`
+### 0.2 Add search queries to `metadata/pathway_queries.json` 👤
 
-- One entry per pipeline key, 8–12 India-specific queries
+- One entry per pipeline key, 8–12 India-specific queries stratified across aquifer types and agro-ecological contexts
 - **Removed (2026-06):** `ntfp_forest_biodiversity__ntfp_decline__land_degradation`
 
 ### 0.3 Reload framework to MongoDB
@@ -111,11 +204,7 @@ flowchart TD
 .\.venv\Scripts\python.exe scripts\load_metadata_to_mongo.py
 ```
 
-### 0.4 Excel / ingest readiness (if variables are new or tehsil data updated)
-
-Follow [09-excel-source-update.md](./09-excel-source-update.md) when CoRE Stack Excel adds columns, sheets, or years.
-
-Quick gate after ingest:
+### 0.4 Excel / ingest gate (if not already done in Plan 09)
 
 ```powershell
 .\.venv\Scripts\python.exe scripts\verify\verify_ingest.py
@@ -147,7 +236,7 @@ Add missing resolvers in `runtime/services/assembler.py` (or extend `variable_re
 
 ### 0.7 Optional: auto-add framework variables from card expressions
 
-If cards reference variables not yet listed in the framework:
+**Use only after Phase 5 if cards reference vars missing from framework** — not as a substitute for Phase 0.1:
 
 ```powershell
 .\.venv\Scripts\python.exe scripts\patch_framework_expression_vars.py --dry-run
@@ -186,7 +275,7 @@ Review additions manually — do not blindly mark everything `available`.
 
 ---
 
-## Phase 2 — Human review (`include_in_corpus`)
+## Phase 2 — Human review (`include_in_corpus`) 👤
 
 Open `data/papers/fetch_manifest.json`. For each new paper, check `title`, `abstract`, `discovered_via_query`, `pathway_tags`. Set **`include_in_corpus`: `true`** only if the paper supports the causal mechanism.
 
@@ -232,6 +321,8 @@ Upserts into MongoDB `paper_chunks` (resumable; skips existing `paper_id`s).
 
 ## Phase 5 — Generate evidence cards
 
+Claude receives the framework pathway's `diagnostic_variables` list (with availability), the data dictionary, paper chunks, and schema. It does **not** invent the gap list — `missing_variable_questions` are required only for vars marked `not_available` in the framework.
+
 ```powershell
 .\.venv\Scripts\python.exe scripts\generate_evidence_cards.py `
   --pathway-prefix ntfp_forest_biodiversity__ntfp_decline --dry-run
@@ -252,13 +343,13 @@ Upserts into MongoDB `paper_chunks` (resumable; skips existing `paper_id`s).
 
 **Current corpus:** 8 pathways × 17 clusters = **136 cards** (agriculture water-scarcity ×4, NTFP ×2, socio-economic ×2).
 
-**Spot-check each card:**
+**Spot-check each card** 👤:
 
 - `causal_pathway` matches pipeline key
 - `diagnostic_signals[].condition.expression` uses **registry-canonical** names
-- `missing_variable_questions` only for `not_available` framework variables
+- `missing_variable_questions` only for `not_available` framework variables (not for `available` vars)
 - `aer_tags` / aquifer tags sensible for retrieval
-- `confirmation_policy` present (or run derive step below)
+- `overall_reasoning_note` states confirm-when rules in prose (policy field may be absent until Phase 5c)
 - MCQ choices have `question_mode`, `normalized`, and `effects.signals` where applicable
 
 ### Phase 5b — Expression normalization & reload (mandatory)
@@ -292,15 +383,19 @@ Cards from Claude often need deterministic rewrites before production:
 .\.venv\Scripts\python.exe scripts\reembed_evidence_cards.py --apply
 ```
 
+Review normalizer dry-run output 👤 before `--apply` when expressions are novel for the pathway.
+
 ### Phase 5c — Confirmation policy & follow-up effects (Plan 13 — mandatory for new cards)
 
-After normalize + reload for a new pathway batch:
+**How `confirmation_policy` is built:** The original generation prompt does not require this field. Claude writes **`overall_reasoning_note`** prose (“confirm when ≥2 of …”). `derive_confirmation_policy.py` regex-parses that note plus signal metadata into structured `confirm_when` / `confidence_when` JSON. Human reviewers then correct misparses via Revise Cards, `metadata/policy_corrections.json`, and `apply_policy_corrections.py`. At runtime, **`confirmation_policy` is authoritative** — not the note.
 
 ```powershell
 # Derive confirmation_policy from signals + overall_reasoning_note
 .\.venv\Scripts\python.exe scripts\maintenance\derive_confirmation_policy.py --prefix <pathway>
 
-# Or use wire_follow_up_signals.py for bespoke per-pathway MCQ → signal wiring (plan 05 §6b)
+# Wire MCQ choice → signal effects (pathway-specific template)
+.\.venv\Scripts\python.exe scripts\maintenance\wire_follow_up_signals.py --prefix <pathway> --dry-run
+.\.venv\Scripts\python.exe scripts\maintenance\wire_follow_up_signals.py --prefix <pathway> --apply
 
 # Sync cluster metadata for signal viewer / API
 .\.venv\Scripts\python.exe scripts\maintenance\sync_context_clusters.py
@@ -313,9 +408,39 @@ After normalize + reload for a new pathway batch:
 .\.venv\Scripts\python.exe scripts\reload_evidence_cards.py
 ```
 
-**Bulk review (optional, local):** `scripts/verify/generate_review_catalog.py` → edit gitignored `reports/review_unique_*.csv` → `apply_policy_corrections.py` / `propagate_follow_up_templates.py` per local `reports/REVIEW_WORKFLOW.md`.
+**Bulk policy review** 👤 (optional, local): `scripts/verify/generate_review_catalog.py` → edit gitignored `reports/review_unique_*.csv` → `apply_policy_corrections.py` / `propagate_follow_up_templates.py` per local `reports/REVIEW_WORKFLOW.md`.
 
-**Signal editor:** `/signals` is **read-only** (Plan 11). Use raw JSON or CSV fingerprint workflow for edits — not the browser save UI.
+**Signal editor:** `/signals` is **read-only** (Plan 11). Use raw JSON, Revise Cards, or CSV fingerprint workflow for edits — not the browser save UI.
+
+### Phase 5d — Align prose to policy & expressions (mandatory before go-live)
+
+**Order matters:** Align prose **after** policy is derived and corrected, not before. Default: **policy is authoritative**; note opening is rebuilt to match (see Plan 19).
+
+```powershell
+# Rebuild note opening from confirmation_policy; preserve contextual tail
+.\.venv\Scripts\python.exe scripts\maintenance\align_overall_reasoning_notes.py --prefix <pathway>
+
+# Optional: align qualitative_description to expressions where drifted
+.\.venv\Scripts\python.exe scripts\maintenance\align_qualitative_descriptions.py
+
+# Audit prose vs expressions
+.\.venv\Scripts\python.exe scripts\maintenance\audit_expression_prose.py
+.\.venv\Scripts\python.exe scripts\verify\audit_confirmation_policy.py --write-report
+
+# If user-edit patches exist
+.\.venv\Scripts\python.exe scripts\maintenance\sync_user_edit_patches_from_raw.py
+.\.venv\Scripts\python.exe scripts\reload_evidence_cards.py
+```
+
+### Phase 5e — Human prose refinement (optional) 👤
+
+After alignment, domain experts may polish:
+
+- `diagnostic_signals[].explanation` and confounder distinguish-from text
+- MCQ `question_to_user` wording for steward-facing clarity
+- Contextual tail of `overall_reasoning_note` (interventions, local caveats)
+
+Do **not** change confirm-when logic in prose without updating `confirmation_policy` first, then re-run Phase 5d.
 
 ---
 
@@ -335,23 +460,13 @@ Run `spot_check_resolvers.py` after changes.
 
 ### 6b. Follow-up signal wiring
 
-Wire structured follow-up questions to evaluable diagnostic signals:
+See Phase 5c. Use `wire_follow_up_signals.py` as a **template** when adding new `missing_variable_questions` — adapt variable renames for your pathway rather than re-running the NTFP/socio batch blindly.
 
-```powershell
-# Review planned changes for the pathway prefix
-.\.venv\Scripts\python.exe scripts\maintenance\wire_follow_up_signals.py --prefix <pathway> --dry-run
-
-# Apply (updates raw cards + reload path documented in script)
-.\.venv\Scripts\python.exe scripts\maintenance\wire_follow_up_signals.py --prefix <pathway> --apply
-```
-
-Use as a **template** when adding new `missing_variable_questions` — adapt variable renames for your pathway rather than re-running the NTFP/socio batch blindly.
-
-### 6c. Visualization spec (`metadata/reference_standards.json`)
+### 6c. Visualization spec (`metadata/reference_standards.json`) 👤
 
 Add **`query_triggered_panel_updates`** entries so diagnosis highlights relevant charts. Add **`single_variable`** / **`variable_pairs`** chart specs if new chart types are needed.
 
-### 6d. Frontend (`frontend/`)
+### 6d. Frontend (`frontend/`) 👤
 
 | File | Change |
 |------|--------|
@@ -424,7 +539,7 @@ Set AER tags at generation time; use `scripts/maintenance/fetch_aer_geojson.py` 
 .\.venv\Scripts\python.exe scripts\test\test_parse_json_response.py
 ```
 
-### UI smoke test
+### UI smoke test 👤
 
 ```powershell
 cd runtime
@@ -455,16 +570,16 @@ In the UI:
 **Suggested command sequence:**
 
 ```powershell
-# 0. Framework + registry audit
+# 0. Data layer + framework (Plan 09 first if new Excel fields)
 .\.venv\Scripts\python.exe scripts\load_metadata_to_mongo.py
 .\.venv\Scripts\python.exe scripts\verify\audit_variable_registry.py
 
-# 1–2. Fetch + review
+# 1–2. Fetch + human review
 .\.venv\Scripts\python.exe scripts\fetch_papers.py --pathway-prefix ntfp_forest_biodiversity__ntfp_decline --dry-run
 .\.venv\Scripts\python.exe scripts\fetch_papers.py --pathway-prefix socio_economic --dry-run
 .\.venv\Scripts\python.exe scripts\validate_manifest.py
 
-# 3–5c. Download → chunk → cards → normalize → Plan 13
+# 3–5c. Download → chunk → cards → normalize → policy + follow-ups
 .\.venv\Scripts\python.exe scripts\fetch_papers.py --download-selected
 .\.venv\Scripts\python.exe scripts\chunk_and_embed.py
 .\.venv\Scripts\python.exe scripts\generate_evidence_cards.py --pathway-prefix ntfp_forest_biodiversity__ntfp_decline
@@ -474,6 +589,10 @@ In the UI:
 .\.venv\Scripts\python.exe scripts\maintenance\derive_confirmation_policy.py
 .\.venv\Scripts\python.exe scripts\maintenance\sync_context_clusters.py
 .\.venv\Scripts\python.exe scripts\maintenance\wire_follow_up_signals.py --prefix socio_economic --apply
+
+# 5d. Align prose to policy
+.\.venv\Scripts\python.exe scripts\maintenance\align_overall_reasoning_notes.py
+.\.venv\Scripts\python.exe scripts\verify\audit_confirmation_policy.py --write-report
 
 # 6–7. Gates + smoke
 .\.venv\Scripts\python.exe scripts\verify\audit_variable_registry.py
@@ -488,19 +607,22 @@ In the UI:
 
 ## What stays unchanged vs what you touch each time
 
-| Artifact | Every new pathway? |
-|----------|-------------------|
-| `diagnosis_framework.json` | Yes — pathway + variables |
-| `pathway_queries.json` | Yes — queries per pathway |
-| `data_dictionary_v2.json` | Only if new Excel fields |
-| `variable_registry.py` / resolvers | Yes — if new `available` variables |
-| `fetch_manifest.json` | Grows; you review |
-| `paper_chunks` | Grows via scripts |
-| `evidence_cards` | Grows via scripts; **136** cards today (8 pathways × 17 clusters) |
-| `reference_standards.json` | Yes — panel triggers & chart specs |
-| Frontend charts / InfoPanel | Yes — if new variables need visualization |
-| `wire_follow_up_signals.py` | Template — adapt for new follow-ups |
-| `PREPROCESS.md` | Update when a production system is fully onboarded |
+| Artifact | Every new pathway? | When |
+|----------|-------------------|------|
+| Plan 09 (dictionary, ingest, registry) | If new Excel fields | **Before** framework (Phase 0.0) |
+| `diagnosis_framework.json` | Yes | Phase 0.1 — pathway + variables |
+| `pathway_queries.json` | Yes | Phase 0.2 |
+| `data_dictionary_v2.json` | If new Excel fields **or** new gap slots | Plan 09 or Phase 0.0 |
+| `variable_registry.py` / resolvers | If new `available` variables | Plan 09 or Phase 0.6 |
+| `fetch_manifest.json` | Grows; human review | Phase 2 |
+| `paper_chunks` | Grows via scripts | Phase 4 |
+| `evidence_cards` | Grows via scripts | Phase 5; **136** cards today (8 pathways × 17 clusters) |
+| `confirmation_policy` | Per new card batch | Phase 5c derive + human corrections |
+| `overall_reasoning_note` | Aligned then optionally refined | Phase 5d–5e |
+| `reference_standards.json` | If new charts needed | Phase 6c |
+| Frontend charts / InfoPanel | If new variables need visualization | Phase 6d |
+| `wire_follow_up_signals.py` | Template — adapt per pathway | Phase 5c |
+| `PREPROCESS.md` | Update when a production system is fully onboarded | After Phase 7 |
 
 ---
 
@@ -535,6 +657,9 @@ In the UI:
 | `maintenance/propagate_follow_up_templates.py` | **Bulk review** — fingerprint CSV → all matching cards |
 | `maintenance/apply_policy_corrections.py` | **Bulk review** — `policy_corrections.json` → cards |
 | `maintenance/derive_confirmation_policy.py` | Auto-generate `confirmation_policy` from signals + note |
+| `maintenance/align_overall_reasoning_notes.py` | Align note opening to policy (Plan 19 Track B) |
+| `maintenance/align_qualitative_descriptions.py` | Align qual prose to expressions (Plan 19 Track A) |
+| `maintenance/audit_expression_prose.py` | Expression vs qual prose audit |
 | `maintenance/sync_context_clusters.py` | Export `CONTEXT_CLUSTERS` → `metadata/context_clusters.json` |
 | `maintenance/preview_card_embedding_text.py` | Pre-flight embed preview |
 | `maintenance/backfill_mws_variable_names.py` | Drought key backfill (idempotent) |

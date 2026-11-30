@@ -96,6 +96,16 @@ export function LandingPage() {
             large-language-model review to help practitioners and researchers explore water, agriculture, forest, and
             livelihood stresses across India — grounded in the CoRE Stack variable library.
           </p>
+          <p className="mt-3 max-w-3xl text-sm leading-relaxed text-stone-600">
+            Read the{' '}
+            <ExternalLink
+              to="https://core-stack.org/from-landscape-data-to-explainable-diagnosis-neurosymbolic-evidence-cards-on-the-core-stack/"
+              className="font-medium text-amber-800 hover:underline"
+            >
+              blog
+            </ExternalLink>{' '}
+            to understand more about CoRE insights.
+          </p>
         </div>
 
         <SectionCard

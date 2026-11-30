@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react'
 import { Link } from 'react-router-dom'
-import { appPath } from '../appBase'
+import { appPath, extractAppRoutePath, rewriteStoredAppUrl, shouldRewriteStoredAppUrl, stripDeployBaseFromPathname } from '../appBase'
 
 type Props = {
   to: string
@@ -13,7 +13,8 @@ function internalRouterPath(to: string): string | null {
     try {
       const url = new URL(to, window.location.origin)
       if (url.origin !== window.location.origin) return null
-      return appPath(`${url.pathname}${url.search}${url.hash}`)
+      const path = stripDeployBaseFromPathname(url.pathname)
+      return appPath(`${path}${url.search}${url.hash}`)
     } catch {
       return null
     }
@@ -23,7 +24,19 @@ function internalRouterPath(to: string): string | null {
 
 /** Internal route or absolute URL — always opens in a new tab. */
 export function ExternalLink({ to, children, className }: Props) {
-  const internalTo = internalRouterPath(to)
+  if (shouldRewriteStoredAppUrl(to)) {
+    const route = extractAppRoutePath(to)
+    if (route) {
+      return (
+        <Link to={appPath(route)} target="_blank" rel="noopener noreferrer" className={className}>
+          {children}
+        </Link>
+      )
+    }
+  }
+
+  const resolved = rewriteStoredAppUrl(to)
+  const internalTo = internalRouterPath(resolved)
   if (internalTo) {
     return (
       <Link to={internalTo} target="_blank" rel="noopener noreferrer" className={className}>
@@ -32,7 +45,7 @@ export function ExternalLink({ to, children, className }: Props) {
     )
   }
   return (
-    <a href={to} target="_blank" rel="noopener noreferrer" className={className}>
+    <a href={resolved} target="_blank" rel="noopener noreferrer" className={className}>
       {children}
     </a>
   )

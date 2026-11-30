@@ -24,6 +24,7 @@ load_dotenv(ROOT / ".env")
 
 from eval.query_bank_index import built_systems_query  # noqa: E402
 from eval.query_eval_common import (  # noqa: E402
+    default_frontend_base,
     evaluation_artifact_name,
     response_artifact_name,
     session_ref,
@@ -105,11 +106,16 @@ def _run_server_diagnosis(mws_id: str, problem_description: str) -> dict[str, An
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--batch-id", default=BATCH_ID)
-    parser.add_argument("--frontend-base", default="http://localhost:5173")
+    parser.add_argument(
+        "--frontend-base",
+        default=None,
+        help="Public UI base for feedback/diagnostics URLs (default: FRONTEND_PUBLIC_BASE or http://localhost:5173)",
+    )
     parser.add_argument("--evaluator-provider", choices=["anthropic", "ollama"], default="anthropic")
     parser.add_argument("--dry-run", action="store_true")
     parser.add_argument("--case-study-id", type=int, action="append", dest="case_study_ids")
     args = parser.parse_args()
+    args.frontend_base = (args.frontend_base or default_frontend_base()).rstrip("/")
 
     targets = case_studies_needing_rerun()
     if args.case_study_ids:

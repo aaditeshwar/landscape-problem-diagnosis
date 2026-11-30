@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import sys
 from pathlib import Path
 from typing import Any
@@ -16,6 +17,14 @@ for path in (RUNTIME_DIR, SCRIPTS_DIR):
         sys.path.insert(0, str(path))
 
 EVAL_MODES = ("server", "llm_ollama", "server_plus_llm_ollama", "llm_claude")
+
+
+def default_frontend_base() -> str:
+    """Base URL for persisted feedback/diagnostics links (include deploy subpath, no trailing slash)."""
+    base = os.getenv("FRONTEND_PUBLIC_BASE", "").strip()
+    if base:
+        return base.rstrip("/")
+    return "http://localhost:5173"
 
 
 def feedback_url(frontend_base: str, diagnosis: dict[str, Any]) -> str:

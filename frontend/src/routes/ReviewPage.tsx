@@ -8,7 +8,7 @@ import { CommandFooter } from '../components/CommandFooter'
 
 import { DIMENSION_IDS, RUBRIC_DIMENSIONS, RUBRIC_ERROR_FLAGS, dimensionScorePct, dimensionScoreTooltip, formatDimensionScore, rubricTooltip } from '../eval/evalRubricHelp'
 
-import { appHref } from '../appBase'
+import { rewriteStoredAppUrl } from '../appBase'
 
 import {
 
@@ -998,29 +998,7 @@ function productionSystemLabel(productionSystem: string): string {
 
 
 function normalizeDiagnosticsUrl(url: string): string {
-
-  try {
-
-    const parsed = new URL(url, window.location.origin)
-
-    const uid = parsed.searchParams.get('uid') || parsed.searchParams.get('mws')
-
-    const path = parsed.pathname.replace(/\/$/, '') || '/'
-
-    if (uid && (path === '/' || path.endsWith('/core-insights'))) {
-
-      return appHref(`/diagnose?uid=${encodeURIComponent(uid)}`)
-
-    }
-
-    return url
-
-  } catch {
-
-    return url
-
-  }
-
+  return rewriteStoredAppUrl(url)
 }
 
 

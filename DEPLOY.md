@@ -440,7 +440,7 @@ curl -s https://your-domain.example/api/query-eval/batches
 
 Open **`/review`** in the browser and confirm feedback links load.
 
-**Feedback URLs:** manifests may still contain `http://localhost:5173/feedback?...` from a local eval run. On production, links should use your public base (e.g. `https://your-domain.example/core-insights/feedback?...`). Re-run `scripts/eval/run_query_eval.py` with the production frontend base, or edit `feedback_url` fields in the batch manifest after copy.
+**Feedback URLs:** Set `FRONTEND_PUBLIC_BASE` in `.env` on the API host (e.g. `https://core-stack.org/core-insights`, no trailing slash). The `/review` UI rewrites stored `localhost:5173` links at click time; the query-eval API also rewrites manifest URLs when this variable is set. New eval runs pick up the same value via `--frontend-base` default or `run_query_eval.py` after exporting the env var.
 
 To generate a fresh batch on production instead of copying, run the eval scripts on the server (with Mongo and LLM configured) so sessions and logs are created in place.
 

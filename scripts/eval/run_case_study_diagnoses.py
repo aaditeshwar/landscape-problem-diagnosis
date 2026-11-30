@@ -20,6 +20,7 @@ from urllib.parse import quote
 import httpx
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
+from eval.query_eval_common import default_frontend_base  # noqa: E402
 from eval.case_study_index import (  # noqa: E402
     BUILT_PATHWAY_IDS,
     DEFAULT_PROBLEM,
@@ -516,8 +517,8 @@ def main() -> int:
     parser.add_argument("--api-base", default="http://127.0.0.1:8000", help="FastAPI base URL")
     parser.add_argument(
         "--frontend-base",
-        default="http://localhost:5173",
-        help="Vite frontend base for feedback URLs",
+        default=None,
+        help="Public UI base for feedback URLs (default: FRONTEND_PUBLIC_BASE or http://localhost:5173)",
     )
     parser.add_argument(
         "--problem",
@@ -539,6 +540,7 @@ def main() -> int:
     parser.add_argument("--dry-run", action="store_true", help="List rows without API calls")
     parser.add_argument("--output-dir", type=Path, default=OUT_DIR)
     args = parser.parse_args()
+    args.frontend_base = (args.frontend_base or default_frontend_base()).rstrip("/")
 
     limit = args.limit or None
     report_rows, replay_runs = run_batch(

@@ -30,6 +30,7 @@ from eval.query_bank_index import excluded_queries, queries_for_case_study  # no
 from eval.query_eval_common import (  # noqa: E402
     EVAL_MODES,
     case_study_queries_complete,
+    default_frontend_base,
     diagnostics_url,
     evaluation_artifact_name,
     load_evaluation_artifact,
@@ -581,11 +582,16 @@ def main() -> int:
         action="store_true",
         help="Import complete case studies from on-disk artifacts into the manifest (no new runs)",
     )
-    parser.add_argument("--frontend-base", default="http://localhost:5173")
+    parser.add_argument(
+        "--frontend-base",
+        default=None,
+        help="Public UI base for feedback/diagnostics URLs (default: FRONTEND_PUBLIC_BASE or http://localhost:5173)",
+    )
     parser.add_argument("--evaluator-provider", choices=["anthropic", "ollama"], default="anthropic")
     parser.add_argument("--skip-eval", action="store_true")
     parser.add_argument("--dry-run", action="store_true")
     args = parser.parse_args()
+    args.frontend_base = (args.frontend_base or default_frontend_base()).rstrip("/")
 
     rows = enrich_case_study_rows(load_case_study_rows(include_stress_only=args.include_stress_only))
     if args.case_study_ids:

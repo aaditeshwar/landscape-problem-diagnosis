@@ -25,6 +25,7 @@ from eval.pathway_agreement import query_run_agreement  # noqa: E402
 from eval.query_bank_index import built_systems_query  # noqa: E402
 from eval.query_eval_common import (  # noqa: E402
     EVAL_MODES,
+    default_frontend_base,
     diagnostics_url,
     evaluation_artifact_name,
     feedback_url,
@@ -331,7 +332,11 @@ def augment_batch(
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--batch-id", required=True)
-    parser.add_argument("--frontend-base", default="http://localhost:5173")
+    parser.add_argument(
+        "--frontend-base",
+        default=None,
+        help="Public UI base for feedback/diagnostics URLs (default: FRONTEND_PUBLIC_BASE or http://localhost:5173)",
+    )
     parser.add_argument("--evaluator-provider", choices=["anthropic", "ollama"], default="anthropic")
     parser.add_argument("--skip-llm-runs", action="store_true", help="Do not run missing Q000 LLM diagnoses")
     parser.add_argument("--skip-eval", action="store_true")
@@ -346,6 +351,7 @@ def main() -> int:
         help="Re-run all rubric evaluations (server, LLM modes, server+ollama)",
     )
     args = parser.parse_args()
+    args.frontend_base = (args.frontend_base or default_frontend_base()).rstrip("/")
 
     manifest = augment_batch(
         args.batch_id,

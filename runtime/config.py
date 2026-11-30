@@ -36,6 +36,10 @@ CORS_ORIGINS = [
     if o.strip()
 ]
 
+# Public UI origin + Vite base path for links in eval manifests (no trailing slash).
+# Example: https://core-stack.org/core-insights
+FRONTEND_PUBLIC_BASE = os.getenv("FRONTEND_PUBLIC_BASE", "").strip().rstrip("/")
+
 # Context cluster raster (signal editor) — see .env.example
 CLUSTER_COG_URL = os.getenv("CLUSTER_COG_URL", "").strip()
 CLUSTER_COG_VIEWER_URL = os.getenv("CLUSTER_COG_VIEWER_URL", "").strip()
